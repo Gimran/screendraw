@@ -20,7 +20,7 @@ static class RecentPreview
             using var source = Image.FromStream(stream);
             preview = new Bitmap(Width, Height);
             using var graphics = Graphics.FromImage(preview);
-            graphics.Clear(Color.FromArgb(0x44, 0x47, 0x5A));
+            graphics.Clear(TrayMenuTheme.Selection);
             graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
             double scale = Math.Min((double)Width / source.Width, (double)Height / source.Height);
             int width = Math.Clamp((int)Math.Round(source.Width * scale), 1, Width);

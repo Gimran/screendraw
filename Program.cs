@@ -115,7 +115,7 @@ sealed class Controller : IDisposable
         msgWindow = new HwndSource(new HwndSourceParameters("ScreenDrawHotkey") { ParentWindow = new IntPtr(-3), Width = 0, Height = 0 });
         msgWindow.AddHook(WndProc);
 
-        var menu = new Forms.ContextMenuStrip();
+        var menu = TrayMenuTheme.CreateMenu();
         menu.Items.Add(Loc.T("Сделать скриншот"), null, (_, _) => Capture());
         menu.Items.Add(Loc.T("Открыть файл…"), null, (_, _) => ImageDocuments.Choose(cfg));
         var recent = new Forms.ToolStripMenuItem(Loc.T("Последние снимки"));
@@ -123,10 +123,9 @@ sealed class Controller : IDisposable
         {
             LayoutStyle = Forms.ToolStripLayoutStyle.Table,
             Padding = new Forms.Padding(6),
-            BackColor = Drawing.Color.FromArgb(0x28, 0x2A, 0x36),
-            ForeColor = Drawing.Color.FromArgb(0xF8, 0xF8, 0xF2),
             ShowItemToolTips = true
         };
+        TrayMenuTheme.Apply(gallery);
         var layout = (Forms.TableLayoutSettings)gallery.LayoutSettings!;
         layout.ColumnCount = 3;
         layout.GrowStyle = Forms.TableLayoutPanelGrowStyle.AddRows;
@@ -166,16 +165,22 @@ sealed class Controller : IDisposable
                     Size = new Drawing.Size(136, 74),
                     Margin = new Forms.Padding(2)
                 };
-                entry.Disposed += (_, _) => preview?.Dispose();
                 entry.ButtonClick += (_, _) =>
                 {
                     gallery.Close();
                     trayMenu.Close();
                     ImageDocuments.Open(new[] { path }, cfg);
                 };
-                entry.DropDownItems.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
-                entry.DropDownItems.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
-                entry.DropDownItems.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
+                var actions = TrayMenuTheme.CreateMenu();
+                entry.DropDown = actions;
+                entry.Disposed += (_, _) =>
+                {
+                    actions.Dispose();
+                    preview?.Dispose();
+                };
+                actions.Items.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
+                actions.Items.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
+                actions.Items.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
                 {
                     var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
                     explorer.Arguments = "/select,\"" + path + "\"";
