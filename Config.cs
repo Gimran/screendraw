@@ -23,6 +23,15 @@ sealed class Config
     public bool CloseAfter { get; set; } = true;
     public int Version { get; set; } = 2;
     public bool Autostart { get; set; } = false;
+    public string[] RecentScreenshots { get; set; } = Array.Empty<string>();
+
+    public void RememberScreenshot(string path)
+    {
+        RecentScreenshots = (RecentScreenshots ?? Array.Empty<string>())
+            .Where(item => !string.Equals(item, path, StringComparison.OrdinalIgnoreCase))
+            .Prepend(path).Take(12).ToArray();
+        Save();
+    }
 
     static readonly string PathFile = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScreenDraw", "config.json");

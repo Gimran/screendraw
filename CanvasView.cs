@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace ScreenDraw;
 
-enum Tool { Select, Arrow, Line, Rect, Ellipse, Text, Marker, Blur, Crop, Balloon }
+enum Tool { Select, Arrow, Line, Rect, Ellipse, Text, Marker, Blur, Crop, Balloon, Step }
 
 sealed record Snap(List<Ann> Items, BitmapSource Image);
 
@@ -389,6 +389,27 @@ sealed class CanvasView : FrameworkElement
         InvalidateVisual();
     }
 
+    public event Action<StepAnn>? StepRequested;
+
+    void AddStep(Point pos)
+    {
+        int number = Items.OfType<StepAnn>().Select(s => s.Number).DefaultIfEmpty(0).Max() + 1;
+        PushUndo(Snapshot());
+        var step = new StepAnn { A = pos, B = pos, Color = CurColor, W = CurW, Number = number };
+        Items.Add(step);
+        Select(step);
+        FitCanvas();
+        InvalidateVisual();
+    }
+
+    public void SetStepNumber(StepAnn step, int number)
+    {
+        if (step.Number == number || !Items.Contains(step)) return;
+        PushUndo(Snapshot());
+        step.Number = number;
+        InvalidateVisual();
+    }
+
     public void CommitText(TextAnn? existing, Point pos, string text)
     {
         text = text.TrimEnd();
@@ -597,6 +618,13 @@ sealed class CanvasView : FrameworkElement
             CaptureMouse(); return;
         }
 
+        if (e.ClickCount == 2 && (tool == Tool.Select || tool == Tool.Step) && HitItem(p) is StepAnn step)
+        {
+            Select(step);
+            StepRequested?.Invoke(step);
+            return;
+        }
+
         // a drawing tool: pressing on the selected object itself moves it; anywhere else starts a new shape
         if (tool != Tool.Select && tool != Tool.Text && Selected != null && Selected.Hit(p, 6 * U))
         {
@@ -615,6 +643,8 @@ sealed class CanvasView : FrameworkElement
             BeginEdit(); mode = Mode.Move; last = p; CaptureMouse();
             return;
         }
+
+        if (tool == Tool.Step) { AddStep(p); return; }
 
         if (tool == Tool.Text)
         {

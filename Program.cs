@@ -118,6 +118,9 @@ sealed class Controller : IDisposable
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add(Loc.T("Сделать скриншот"), null, (_, _) => Capture());
         menu.Items.Add(Loc.T("Открыть файл…"), null, (_, _) => ImageDocuments.Choose(cfg));
+        var recent = new Forms.ToolStripMenuItem(Loc.T("Последние снимки"));
+        menu.Opening += (_, _) => PopulateRecentScreenshots(recent);
+        menu.Items.Add(recent);
         menu.Items.Add(Loc.T("Настройки…"), null, (_, _) => ShowSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Loc.T("Выход"), null, (_, _) => app.Shutdown());
@@ -125,6 +128,32 @@ sealed class Controller : IDisposable
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Capture(); };
 
         ApplyHotkey();
+    }
+
+    void PopulateRecentScreenshots(Forms.ToolStripMenuItem menu)
+    {
+        while (menu.DropDownItems.Count > 0) menu.DropDownItems[0].Dispose();
+        foreach (string path in (cfg.RecentScreenshots ?? Array.Empty<string>()).Where(System.IO.File.Exists))
+        {
+            var entry = new Forms.ToolStripMenuItem(System.IO.Path.GetFileName(path).Replace("&", "&&")) { ToolTipText = path };
+            entry.DropDownItems.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
+            entry.DropDownItems.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
+            entry.DropDownItems.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
+            {
+                var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
+                explorer.Arguments = "/select,\"" + path + "\"";
+                using var process = System.Diagnostics.Process.Start(explorer);
+            }));
+            menu.DropDownItems.Add(entry);
+        }
+        if (menu.DropDownItems.Count == 0)
+            menu.DropDownItems.Add(new Forms.ToolStripMenuItem(Loc.T("Пока нет сохранённых снимков")) { Enabled = false });
+    }
+
+    void RunRecentAction(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { ReportError(ex.Message); }
     }
 
     static Drawing.Icon MakeIcon()

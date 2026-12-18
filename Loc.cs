@@ -37,6 +37,12 @@ static class Loc
         ["Все файлы"] = "All files",
         ["Не удалось открыть изображение: "] = "Could not open image: ",
         ["Не удалось передать файл в ScreenDraw. Повторите открытие."] = "Could not send the file to ScreenDraw. Please try opening it again.",
+        ["Шаг"] = "Step",
+        ["Маркеры шагов (N). Двойной клик по маркеру — изменить номер"] = "Step markers (N). Double-click a marker to change its number",
+        ["Последние снимки"] = "Recent captures",
+        ["Открыть в редакторе"] = "Open in editor",
+        ["Показать в папке"] = "Show in folder",
+        ["Пока нет сохранённых снимков"] = "No saved captures yet",
         // settings window
         ["Копировать в буфер при сохранении"] = "Copy to clipboard when saving",
         ["Закрывать редактор после сохранения/копирования"] = "Close the editor after saving/copying",

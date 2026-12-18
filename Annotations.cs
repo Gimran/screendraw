@@ -278,6 +278,47 @@ sealed class EllipseAnn : Ann
     public override void ScaleAbout(Point anchor, double sx, double sy) => ScaleAB(anchor, sx, sy);
 }
 
+sealed class StepAnn : Ann
+{
+    public int Number = 1;
+    public double Scale = 1;
+    double Radius => Math.Max(5, (10 + W * 2) * Scale);
+    public override bool CanRotate => false;
+    public override bool KeepAspect => true;
+    public override double StrokeHalf => 1;
+
+    protected override void DrawLocal(DrawingContext dc)
+    {
+        double radius = Radius;
+        var dark = System.Windows.Media.Color.FromRgb(0x28, 0x2A, 0x36);
+        var light = System.Windows.Media.Color.FromRgb(0xF8, 0xF8, 0xF2);
+        double luminance = (0.2126 * Color.R + 0.7152 * Color.G + 0.0722 * Color.B) / 255;
+        var ink = new SolidColorBrush(luminance > 0.55 ? dark : light);
+        dc.DrawEllipse(new SolidColorBrush(Color), new Pen(ink, 1.5), A, radius, radius);
+        string label = Number.ToString(CultureInfo.InvariantCulture);
+        var text = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            Math.Min(radius * 1.2, radius * 2.5 / label.Length), ink, 1.0);
+        dc.DrawText(text, new Point(A.X - text.Width / 2, A.Y - text.Height / 2));
+    }
+
+    public override Rect GeomBox() => new(A.X - Radius, A.Y - Radius, 2 * Radius, 2 * Radius);
+    public override bool HitLocal(Point p, double tol) => (p - A).Length <= Radius + tol;
+    public override Ann Clone() => CopyTo(new StepAnn());
+    public override void Assign(Ann o)
+    {
+        base.Assign(o);
+        if (o is StepAnn step) { Number = step.Number; Scale = step.Scale; }
+    }
+
+    public override void ScaleAbout(Point anchor, double sx, double sy)
+    {
+        double factor = sx == 1 ? sy : sx;
+        A = B = ScalePt(A, anchor, factor, factor);
+        Scale = Math.Max(5 / (10 + W * 2), Scale * factor);
+    }
+}
+
 sealed class TextAnn : Ann
 {
     public string Text = "";

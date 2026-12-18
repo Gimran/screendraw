@@ -126,7 +126,7 @@ sealed class EditorWindow : Window
     readonly TextBlock widthLbl = new() { Width = 22, VerticalAlignment = VerticalAlignment.Center, Foreground = Theme.Brush(Theme.Text) };
 
     TextBox? tb;
-    TextAnn? editing;
+    Ann? editing;
     Point editPos;
 
     readonly List<(int v, ToggleButton b)> arrowButtons = new();
@@ -174,6 +174,7 @@ sealed class EditorWindow : Window
         };
         view.Changed += RefreshUndo;
         view.TextRequested += BeginText;
+        view.StepRequested += step => BeginLabel(step, step.A);
         view.ImageChanged += FitWindow;
         ContentRendered += OnFirstRender;
         view.ToolChanged += t => { SetToolButtons(t); UpdateContext(); };
@@ -211,6 +212,8 @@ sealed class EditorWindow : Window
             (Tool.Ellipse, Theme.Icon("ellipse"), Loc.T("Овал"), "O"),
             (Tool.Balloon, Theme.BalloonIcon(), Loc.T("Выноска"), Loc.T("Выноска с указателем (K). Узел — куда указывает")),
             (Tool.Text, Theme.Icon("text"), Loc.T("Текст"), "T"),
+            (Tool.Step, new TextBlock { Text = "①", FontSize = 17, Foreground = Theme.Brush(Color.FromRgb(0xBD, 0x93, 0xF9)) },
+                Loc.T("Шаг"), Loc.T("Маркеры шагов (N). Двойной клик по маркеру — изменить номер")),
             (Tool.Marker, Theme.Icon("marker"), Loc.T("Маркер"), Loc.T("Выделитель (M)")),
             (Tool.Blur, Theme.Icon("blur"), Loc.T("Размыть"), Loc.T("Пикселизация области (B)")),
             (Tool.Crop, Theme.Icon("crop"), Loc.T("Обрезать"), Loc.T("Обрезка (C). Enter — применить, Esc — отмена")) })
@@ -688,18 +691,22 @@ sealed class EditorWindow : Window
     void RefreshUndo() { dirty = true; undoBtn.IsEnabled = view.CanUndo; redoBtn.IsEnabled = view.CanRedo; }
 
     // ---------------------------------------------------------------- inline text editing
-    void BeginText(TextAnn? existing, Point imgPos)
+    void BeginText(TextAnn? existing, Point imgPos) => BeginLabel(existing, imgPos);
+
+    void BeginLabel(Ann? existing, Point imgPos)
     {
         CommitText();
         view.EndTextEdit();
         editing = existing; editPos = imgPos;
         double s = view.S;
-        double px = existing?.Px ?? TextAnn.FontPx(view.CurW);
-        var color = existing?.Color ?? view.CurColor;
+        var text = existing as TextAnn;
+        var step = existing as StepAnn;
+        double px = step != null ? 18 * s / view.Zoom : text?.Px ?? TextAnn.FontPx(view.CurW);
+        var color = step != null ? Color.FromRgb(0xF8, 0xF8, 0xF2) : text?.Color ?? view.CurColor;
         tb = new TextBox
         {
-            Text = existing?.Text ?? "", AcceptsReturn = true, FontFamily = new FontFamily("Segoe UI"), FontSize = px * view.Zoom / s,
-            Foreground = new SolidColorBrush(color), Background = new SolidColorBrush(((existing?.Bg ?? view.CurTextBg) == 1) ? Color.FromArgb(235, 250, 250, 250) : Color.FromArgb(150, 20, 20, 20)),
+            Text = step?.Number.ToString() ?? text?.Text ?? "", AcceptsReturn = step == null, FontFamily = new FontFamily("Segoe UI"), FontSize = px * view.Zoom / s,
+            Foreground = new SolidColorBrush(color), Background = new SolidColorBrush((step == null && (text?.Bg ?? view.CurTextBg) == 1) ? Color.FromArgb(235, 250, 250, 250) : Color.FromArgb(150, 20, 20, 20)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x5B, 0x8D, 0xEF)), BorderThickness = new Thickness(1), Padding = new Thickness(0), MinWidth = 80,
             CaretBrush = Brushes.White,
         };
@@ -709,7 +716,7 @@ sealed class EditorWindow : Window
         view.InvalidateVisual();
         tb.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { e.Handled = true; CommitText(); }
+            if (e.Key == Key.Enter && (step != null || !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))) { e.Handled = true; CommitText(); }
             else if (e.Key == Key.Escape) { e.Handled = true; CommitText(cancel: true); }
         };
         tb.LostKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(() => CommitText());
@@ -723,7 +730,15 @@ sealed class EditorWindow : Window
         var text = box.Text;
         overlay.Children.Remove(box);
         view.Hidden = null;
-        if (!cancel) view.CommitText(editing, editPos, text);
+        if (!cancel)
+        {
+            if (editing is StepAnn step)
+            {
+                if (int.TryParse(text, out int number) && number is > 0 and <= 9999)
+                    view.SetStepNumber(step, number);
+            }
+            else view.CommitText((TextAnn?)editing, editPos, text);
+        }
         view.InvalidateVisual();
         view.Focus();
     }
@@ -764,6 +779,7 @@ sealed class EditorWindow : Window
             case Key.O when !ctrl: SetTool(Tool.Ellipse); break;
             case Key.K when !ctrl: SetTool(Tool.Balloon); break;
             case Key.T when !ctrl: SetTool(Tool.Text); break;
+            case Key.N when !ctrl: SetTool(Tool.Step); break;
             case Key.M when !ctrl: SetTool(Tool.Marker); break;
             case Key.B when !ctrl: SetTool(Tool.Blur); break;
             case Key.C when !ctrl: SetTool(Tool.Crop); break;
@@ -818,7 +834,6 @@ sealed class EditorWindow : Window
             dir => WriteFile(System.IO.Path.Combine(dir, NewName()), forceCopy, forPath, finish: false),
             ChooseSaveFolder);
         if (folder == null) return false;
-        if (cfg.SaveDir != folder) { cfg.SaveDir = folder; cfg.Save(); }
         if (!forPath) Finish((forceCopy ? Loc.T("Скопировано и сохранено: ") : Loc.T("Сохранено: ")) + lastPath);
         return true;
     }
@@ -858,12 +873,9 @@ sealed class EditorWindow : Window
         enc.Frames.Add(BitmapFrame.Create(bmp));
         using (var fs = File.Create(path)) enc.Save(fs);
         // Remember only a successfully written file's folder, before clipboard/close.
-        string savedDir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!;
-        if (!string.Equals(cfg.SaveDir, savedDir, StringComparison.OrdinalIgnoreCase))
-        {
-            cfg.SaveDir = savedDir;
-            cfg.Save();
-        }
+        path = System.IO.Path.GetFullPath(path);
+        cfg.SaveDir = System.IO.Path.GetDirectoryName(path)!;
+        if (!Config.NoSave) cfg.RememberScreenshot(path);
         lastPath = path; dirty = false;
         if (forPath) return;
         if (forceCopy || cfg.CopyOnSave) { try { ToClipboard(bmp, alpha: !jpg && view.KeyedImage != null); } catch (Exception ex) { throw new InvalidOperationException(Loc.T("Буфер обмена: ") + ex.Message, ex); } }
