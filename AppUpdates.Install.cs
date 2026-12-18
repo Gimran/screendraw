@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
 
 namespace ScreenDraw;
 
@@ -13,6 +12,24 @@ static partial class AppUpdates
     const string InstallerSuffix = ".updater.exe";
     const string ReadyArg = "--update-ready=";
     const string HelperArg = "--update-helper=";
+    static readonly string InstallErrorPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScreenDraw", "update-error.txt");
+
+    public static string? GetInstallError()
+    {
+        try { return File.ReadAllText(InstallErrorPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    static void SaveInstallError(Exception error)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(InstallErrorPath)!);
+            File.WriteAllText(InstallErrorPath, error.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     static string ExecutablePath()
     {
@@ -61,18 +78,18 @@ static partial class AppUpdates
                 throw new IOException("The updated application did not finish starting.");
             }
             DeleteIfPresent(backup);
+            DeleteIfPresent(InstallErrorPath);
         }
         catch (Exception ex)
         {
             CrashLog.Write("Update installation failed", ex);
+            SaveInstallError(ex);
             try
             {
                 if (replaced) File.Replace(backup, target, null, ignoreMetadataErrors: true);
                 using var restored = Start(target, HelperArg + Environment.ProcessId);
             }
             catch (Exception recovery) { CrashLog.Write("Update recovery failed", recovery); }
-            Loc.Init(Config.Load().Language);
-            MessageBox.Show(Loc.T("Не удалось обновить ScreenDraw: ") + ex.Message, "ScreenDraw", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { DeleteIfPresent(package); }
         return true;

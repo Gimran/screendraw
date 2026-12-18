@@ -109,7 +109,7 @@ sealed class Controller : IDisposable
     readonly HwndSource msgWindow;
     readonly List<SelectionWindow> overlays = new();
     bool hotkeyOk;
-    bool checkingUpdates;
+    SettingsWindow? settings;
 
     public Controller(Application app)
     {
@@ -125,7 +125,6 @@ sealed class Controller : IDisposable
         menu.Opening += (_, _) => PopulateRecentScreenshots(menu, recentItems);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Loc.T("Настройки…"), null, (_, _) => ShowSettings());
-        menu.Items.Add(Loc.T("Проверить обновления…"), null, async (_, _) => await CheckForUpdates());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Loc.T("Выход"), null, (_, _) => app.Shutdown());
         tray = new Forms.NotifyIcon { Icon = MakeIcon(), ContextMenuStrip = menu, Visible = true };
@@ -151,7 +150,6 @@ sealed class Controller : IDisposable
             }
 
             Add(new Forms.ToolStripSeparator());
-            Add(new Forms.ToolStripLabel(Loc.T("Последние снимки")));
             foreach (var path in paths.Take(3)) Add(CreateRecentEntry(path, menu));
 
             if (paths.Length > 3)
@@ -167,7 +165,7 @@ sealed class Controller : IDisposable
                 layout.ColumnCount = 3;
                 layout.GrowStyle = Forms.TableLayoutPanelGrowStyle.AddRows;
                 more.DropDown = gallery;
-                gallery.Items.Add(new Forms.ToolStripLabel(Loc.T("Последние снимки")));
+                gallery.Items.Add(new Forms.ToolStripLabel());
                 more.DropDownOpening += (_, _) =>
                 {
                     if (gallery.Items[0] is not Forms.ToolStripLabel) return;
@@ -218,44 +216,6 @@ sealed class Controller : IDisposable
         return tile;
     }
 
-    async System.Threading.Tasks.Task CheckForUpdates()
-    {
-        if (checkingUpdates) return;
-        checkingUpdates = true;
-        try
-        {
-            var release = await AppUpdates.Check();
-            if (release == null)
-            {
-                MessageBox.Show(Loc.F("Установлена актуальная версия ScreenDraw ({0}).", AppUpdates.CurrentVersion), "ScreenDraw");
-                return;
-            }
-            if (app.Windows.Count > 0)
-            {
-                MessageBox.Show(Loc.T("Закройте окна ScreenDraw перед обновлением."), "ScreenDraw");
-                return;
-            }
-            if (MessageBox.Show(Loc.F("Доступна версия {0}. Скачать, установить и перезапустить ScreenDraw?", release.Version),
-                    "ScreenDraw", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-
-            string package = await AppUpdates.Download(release);
-            try
-            {
-                if (app.Windows.Count > 0)
-                {
-                    MessageBox.Show(Loc.T("Закройте окна ScreenDraw перед обновлением."), "ScreenDraw");
-                    return;
-                }
-                AppUpdates.LaunchInstaller(package);
-                package = "";
-                app.Shutdown();
-            }
-            finally { AppUpdates.DeleteIfPresent(package); }
-        }
-        catch (Exception ex) { MessageBox.Show(Loc.T("Не удалось обновить ScreenDraw: ") + ex.Message, "ScreenDraw", MessageBoxButton.OK, MessageBoxImage.Warning); }
-        finally { checkingUpdates = false; }
-    }
-
     void RunRecentAction(Action action)
     {
         try { action(); }
@@ -291,8 +251,13 @@ sealed class Controller : IDisposable
 
     void ShowSettings()
     {
+        if (settings != null) { settings.Activate(); return; }
         var w = new SettingsWindow(cfg);
-        if (w.ShowDialog() == true)
+        settings = w;
+        bool? result;
+        try { result = w.ShowDialog(); }
+        finally { settings = null; }
+        if (result == true)
         {
             var oldLang = cfg.Language;
             w.ApplyTo(cfg);

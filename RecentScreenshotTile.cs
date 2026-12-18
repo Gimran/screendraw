@@ -9,7 +9,7 @@ namespace ScreenDraw;
 sealed class RecentScreenshotTile : ToolStripControlHost
 {
     public RecentScreenshotTile(string path, Action open, Action copyPath, Action showInFolder)
-        : base(new Panel { Size = new Size(116, 70) })
+        : base(new Panel { Size = new Size(RecentPreview.Width + 4, RecentPreview.Height + 4) })
     {
         var panel = (Panel)Control;
         var preview = RecentPreview.Load(path);
@@ -20,7 +20,7 @@ sealed class RecentScreenshotTile : ToolStripControlHost
         Margin = new Padding(2);
         Padding = Padding.Empty;
 
-        var image = MakeButton(name, open, new Rectangle(2, 2, 112, 66));
+        var image = MakeButton(name, open, new Rectangle(2, 2, RecentPreview.Width, RecentPreview.Height));
         image.BackColor = TrayMenuTheme.Selection;
         image.Image = preview;
         if (preview == null)
@@ -30,8 +30,8 @@ sealed class RecentScreenshotTile : ToolStripControlHost
             image.AutoEllipsis = true;
         }
 
-        var copy = MakeButton(Loc.T("Копировать путь"), copyPath, new Rectangle(68, 5, 20, 20));
-        var folder = MakeButton(Loc.T("Показать в папке"), showInFolder, new Rectangle(91, 5, 20, 20));
+        var copy = MakeButton(Loc.T("Копировать путь"), copyPath, new Rectangle(RecentPreview.Width - 44, 5, 20, 20));
+        var folder = MakeButton(Loc.T("Показать в папке"), showInFolder, new Rectangle(RecentPreview.Width - 21, 5, 20, 20));
         copy.Paint += (_, e) => DrawCopy(e.Graphics);
         folder.Paint += (_, e) => DrawFolder(e.Graphics);
 

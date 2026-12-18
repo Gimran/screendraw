@@ -8,8 +8,8 @@ namespace ScreenDraw;
 
 static class RecentPreview
 {
-    const int Width = 112;
-    const int Height = 66;
+    public const int Width = 224;
+    public const int Height = 132;
 
     public static Bitmap? Load(string path)
     {
