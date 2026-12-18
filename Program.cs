@@ -119,7 +119,20 @@ sealed class Controller : IDisposable
         menu.Items.Add(Loc.T("Сделать скриншот"), null, (_, _) => Capture());
         menu.Items.Add(Loc.T("Открыть файл…"), null, (_, _) => ImageDocuments.Choose(cfg));
         var recent = new Forms.ToolStripMenuItem(Loc.T("Последние снимки"));
-        menu.Opening += (_, _) => PopulateRecentScreenshots(recent);
+        var gallery = new Forms.ToolStripDropDown
+        {
+            LayoutStyle = Forms.ToolStripLayoutStyle.Table,
+            Padding = new Forms.Padding(6),
+            BackColor = Drawing.Color.FromArgb(0x28, 0x2A, 0x36),
+            ForeColor = Drawing.Color.FromArgb(0xF8, 0xF8, 0xF2),
+            ShowItemToolTips = true
+        };
+        var layout = (Forms.TableLayoutSettings)gallery.LayoutSettings!;
+        layout.ColumnCount = 3;
+        layout.GrowStyle = Forms.TableLayoutPanelGrowStyle.AddRows;
+        recent.DropDown = gallery;
+        gallery.Items.Add(new Forms.ToolStripLabel(Loc.T("Пока нет сохранённых снимков")));
+        recent.DropDownOpening += (_, _) => PopulateRecentScreenshots(gallery, menu);
         menu.Items.Add(recent);
         menu.Items.Add(Loc.T("Настройки…"), null, (_, _) => ShowSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -130,24 +143,50 @@ sealed class Controller : IDisposable
         ApplyHotkey();
     }
 
-    void PopulateRecentScreenshots(Forms.ToolStripMenuItem menu)
+    void PopulateRecentScreenshots(Forms.ToolStripDropDown gallery, Forms.ContextMenuStrip trayMenu)
     {
-        while (menu.DropDownItems.Count > 0) menu.DropDownItems[0].Dispose();
-        foreach (string path in (cfg.RecentScreenshots ?? Array.Empty<string>()).Where(System.IO.File.Exists))
+        gallery.SuspendLayout();
+        try
         {
-            var entry = new Forms.ToolStripMenuItem(System.IO.Path.GetFileName(path).Replace("&", "&&")) { ToolTipText = path };
-            entry.DropDownItems.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
-            entry.DropDownItems.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
-            entry.DropDownItems.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
+            foreach (Forms.ToolStripItem old in gallery.Items.Cast<Forms.ToolStripItem>().ToArray())
+                old.Dispose();
+            foreach (string path in (cfg.RecentScreenshots ?? Array.Empty<string>()).Where(System.IO.File.Exists))
             {
-                var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
-                explorer.Arguments = "/select,\"" + path + "\"";
-                using var process = System.Diagnostics.Process.Start(explorer);
-            }));
-            menu.DropDownItems.Add(entry);
+                string name = System.IO.Path.GetFileName(path);
+                var preview = RecentPreview.Load(path);
+                var entry = new Forms.ToolStripSplitButton
+                {
+                    AccessibleName = name,
+                    ToolTipText = path,
+                    Image = preview,
+                    ImageScaling = Forms.ToolStripItemImageScaling.None,
+                    DisplayStyle = preview == null ? Forms.ToolStripItemDisplayStyle.Text : Forms.ToolStripItemDisplayStyle.Image,
+                    Text = preview == null ? name.Replace("&", "&&") : "",
+                    AutoSize = false,
+                    Size = new Drawing.Size(136, 74),
+                    Margin = new Forms.Padding(2)
+                };
+                entry.Disposed += (_, _) => preview?.Dispose();
+                entry.ButtonClick += (_, _) =>
+                {
+                    gallery.Close();
+                    trayMenu.Close();
+                    ImageDocuments.Open(new[] { path }, cfg);
+                };
+                entry.DropDownItems.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
+                entry.DropDownItems.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
+                entry.DropDownItems.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
+                {
+                    var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
+                    explorer.Arguments = "/select,\"" + path + "\"";
+                    using var process = System.Diagnostics.Process.Start(explorer);
+                }));
+                gallery.Items.Add(entry);
+            }
+            if (gallery.Items.Count == 0)
+                gallery.Items.Add(new Forms.ToolStripLabel(Loc.T("Пока нет сохранённых снимков")));
         }
-        if (menu.DropDownItems.Count == 0)
-            menu.DropDownItems.Add(new Forms.ToolStripMenuItem(Loc.T("Пока нет сохранённых снимков")) { Enabled = false });
+        finally { gallery.ResumeLayout(); }
     }
 
     void RunRecentAction(Action action)
@@ -296,6 +335,8 @@ sealed class Controller : IDisposable
         UnregisterHotKey(msgWindow.Handle, HotkeyId);
         msgWindow.Dispose();
         tray.Visible = false;
+        var menu = tray.ContextMenuStrip;
         tray.Dispose();
+        menu?.Dispose();
     }
 }
