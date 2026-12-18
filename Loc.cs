@@ -43,6 +43,12 @@ static class Loc
         ["Открыть в редакторе"] = "Open in editor",
         ["Показать в папке"] = "Show in folder",
         ["Пока нет сохранённых снимков"] = "No saved captures yet",
+        ["Показать ещё"] = "Show more",
+        ["Проверить обновления…"] = "Check for updates…",
+        ["Установлена актуальная версия ScreenDraw ({0})."] = "ScreenDraw is up to date ({0}).",
+        ["Закройте окна ScreenDraw перед обновлением."] = "Close ScreenDraw windows before updating.",
+        ["Доступна версия {0}. Скачать, установить и перезапустить ScreenDraw?"] = "Version {0} is available. Download, install, and restart ScreenDraw?",
+        ["Не удалось обновить ScreenDraw: "] = "Could not update ScreenDraw: ",
         // settings window
         ["Копировать в буфер при сохранении"] = "Copy to clipboard when saving",
         ["Закрывать редактор после сохранения/копирования"] = "Close the editor after saving/copying",

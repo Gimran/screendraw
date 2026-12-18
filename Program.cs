@@ -19,6 +19,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (AppUpdates.TryInstall(args)) return;
         using var mutex = new Mutex(true, "ScreenDraw.SingleInstance", out bool first);
         if (!first && args.Contains("--restarted"))
         {
@@ -85,6 +86,7 @@ static class Program
             qt.Tick += (_, _) => app.Shutdown();
             qt.Start();
         }
+        app.Dispatcher.BeginInvoke(new Action(() => AppUpdates.SignalReady(args)));
         try { app.Run(); }
         finally
         {
@@ -107,6 +109,7 @@ sealed class Controller : IDisposable
     readonly HwndSource msgWindow;
     readonly List<SelectionWindow> overlays = new();
     bool hotkeyOk;
+    bool checkingUpdates;
 
     public Controller(Application app)
     {
@@ -118,22 +121,11 @@ sealed class Controller : IDisposable
         var menu = TrayMenuTheme.CreateMenu();
         menu.Items.Add(Loc.T("Сделать скриншот"), null, (_, _) => Capture());
         menu.Items.Add(Loc.T("Открыть файл…"), null, (_, _) => ImageDocuments.Choose(cfg));
-        var recent = new Forms.ToolStripMenuItem(Loc.T("Последние снимки"));
-        var gallery = new Forms.ToolStripDropDown
-        {
-            LayoutStyle = Forms.ToolStripLayoutStyle.Table,
-            Padding = new Forms.Padding(6),
-            ShowItemToolTips = true
-        };
-        TrayMenuTheme.Apply(gallery);
-        var layout = (Forms.TableLayoutSettings)gallery.LayoutSettings!;
-        layout.ColumnCount = 3;
-        layout.GrowStyle = Forms.TableLayoutPanelGrowStyle.AddRows;
-        recent.DropDown = gallery;
-        gallery.Items.Add(new Forms.ToolStripLabel(Loc.T("Пока нет сохранённых снимков")));
-        recent.DropDownOpening += (_, _) => PopulateRecentScreenshots(gallery, menu);
-        menu.Items.Add(recent);
+        var recentItems = new List<Forms.ToolStripItem>();
+        menu.Opening += (_, _) => PopulateRecentScreenshots(menu, recentItems);
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Loc.T("Настройки…"), null, (_, _) => ShowSettings());
+        menu.Items.Add(Loc.T("Проверить обновления…"), null, async (_, _) => await CheckForUpdates());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(Loc.T("Выход"), null, (_, _) => app.Shutdown());
         tray = new Forms.NotifyIcon { Icon = MakeIcon(), ContextMenuStrip = menu, Visible = true };
@@ -142,56 +134,134 @@ sealed class Controller : IDisposable
         ApplyHotkey();
     }
 
-    void PopulateRecentScreenshots(Forms.ToolStripDropDown gallery, Forms.ContextMenuStrip trayMenu)
+    void PopulateRecentScreenshots(Forms.ContextMenuStrip menu, List<Forms.ToolStripItem> previous)
     {
-        gallery.SuspendLayout();
+        menu.SuspendLayout();
         try
         {
-            foreach (Forms.ToolStripItem old in gallery.Items.Cast<Forms.ToolStripItem>().ToArray())
-                old.Dispose();
-            foreach (string path in (cfg.RecentScreenshots ?? Array.Empty<string>()).Where(System.IO.File.Exists))
+            foreach (var item in previous) item.Dispose();
+            previous.Clear();
+            var paths = (cfg.RecentScreenshots ?? Array.Empty<string>()).Where(System.IO.File.Exists).ToArray();
+            if (paths.Length == 0) return;
+
+            void Add(Forms.ToolStripItem item)
             {
-                string name = System.IO.Path.GetFileName(path);
-                var preview = RecentPreview.Load(path);
-                var entry = new Forms.ToolStripSplitButton
-                {
-                    AccessibleName = name,
-                    ToolTipText = path,
-                    Image = preview,
-                    ImageScaling = Forms.ToolStripItemImageScaling.None,
-                    DisplayStyle = preview == null ? Forms.ToolStripItemDisplayStyle.Text : Forms.ToolStripItemDisplayStyle.Image,
-                    Text = preview == null ? name.Replace("&", "&&") : "",
-                    AutoSize = false,
-                    Size = new Drawing.Size(136, 74),
-                    Margin = new Forms.Padding(2)
-                };
-                entry.ButtonClick += (_, _) =>
-                {
-                    gallery.Close();
-                    trayMenu.Close();
-                    ImageDocuments.Open(new[] { path }, cfg);
-                };
-                var actions = TrayMenuTheme.CreateMenu();
-                entry.DropDown = actions;
-                entry.Disposed += (_, _) =>
-                {
-                    actions.Dispose();
-                    preview?.Dispose();
-                };
-                actions.Items.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
-                actions.Items.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
-                actions.Items.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
-                {
-                    var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
-                    explorer.Arguments = "/select,\"" + path + "\"";
-                    using var process = System.Diagnostics.Process.Start(explorer);
-                }));
-                gallery.Items.Add(entry);
+                menu.Items.Insert(2 + previous.Count, item);
+                previous.Add(item);
             }
-            if (gallery.Items.Count == 0)
-                gallery.Items.Add(new Forms.ToolStripLabel(Loc.T("Пока нет сохранённых снимков")));
+
+            Add(new Forms.ToolStripSeparator());
+            Add(new Forms.ToolStripLabel(Loc.T("Последние снимки")));
+            foreach (var path in paths.Take(3)) Add(CreateRecentEntry(path, menu));
+
+            if (paths.Length > 3)
+            {
+                var more = new Forms.ToolStripMenuItem(Loc.T("Показать ещё"));
+                var gallery = new Forms.ToolStripDropDown
+                {
+                    LayoutStyle = Forms.ToolStripLayoutStyle.Table, Padding = new Forms.Padding(6),
+                    ShowItemToolTips = true
+                };
+                TrayMenuTheme.Apply(gallery);
+                var layout = (Forms.TableLayoutSettings)gallery.LayoutSettings!;
+                layout.ColumnCount = 3;
+                layout.GrowStyle = Forms.TableLayoutPanelGrowStyle.AddRows;
+                more.DropDown = gallery;
+                gallery.Items.Add(new Forms.ToolStripLabel(Loc.T("Последние снимки")));
+                more.DropDownOpening += (_, _) =>
+                {
+                    if (gallery.Items[0] is not Forms.ToolStripLabel) return;
+                    gallery.SuspendLayout();
+                    try
+                    {
+                        gallery.Items[0].Dispose();
+                        foreach (var path in paths.Skip(3)) gallery.Items.Add(CreateRecentEntry(path, menu));
+                    }
+                    finally { gallery.ResumeLayout(); }
+                };
+                more.Disposed += (_, _) => gallery.Dispose();
+                Add(more);
+            }
         }
-        finally { gallery.ResumeLayout(); }
+        finally { menu.ResumeLayout(); }
+    }
+
+    Forms.ToolStripSplitButton CreateRecentEntry(string path, Forms.ContextMenuStrip trayMenu)
+    {
+        string name = System.IO.Path.GetFileName(path);
+        var preview = RecentPreview.Load(path);
+        var entry = new Forms.ToolStripSplitButton
+        {
+            AccessibleName = name,
+            ToolTipText = path,
+            Image = preview,
+            ImageScaling = Forms.ToolStripItemImageScaling.None,
+            DisplayStyle = preview == null ? Forms.ToolStripItemDisplayStyle.Text : Forms.ToolStripItemDisplayStyle.Image,
+            Text = preview == null ? name.Replace("&", "&&") : "",
+            AutoSize = false,
+            Size = new Drawing.Size(136, 74),
+            Margin = new Forms.Padding(2)
+        };
+        entry.ButtonClick += (_, _) =>
+        {
+            (entry.Owner as Forms.ToolStripDropDown)?.Close();
+            trayMenu.Close();
+            ImageDocuments.Open(new[] { path }, cfg);
+        };
+        var actions = TrayMenuTheme.CreateMenu();
+        entry.DropDown = actions;
+        entry.Disposed += (_, _) =>
+        {
+            actions.Dispose();
+            preview?.Dispose();
+        };
+        actions.Items.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
+        actions.Items.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
+        actions.Items.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
+        {
+            var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
+            explorer.Arguments = "/select,\"" + path + "\"";
+            using var process = System.Diagnostics.Process.Start(explorer);
+        }));
+        return entry;
+    }
+
+    async System.Threading.Tasks.Task CheckForUpdates()
+    {
+        if (checkingUpdates) return;
+        checkingUpdates = true;
+        try
+        {
+            var release = await AppUpdates.Check();
+            if (release == null)
+            {
+                MessageBox.Show(Loc.F("Установлена актуальная версия ScreenDraw ({0}).", AppUpdates.CurrentVersion), "ScreenDraw");
+                return;
+            }
+            if (app.Windows.Count > 0)
+            {
+                MessageBox.Show(Loc.T("Закройте окна ScreenDraw перед обновлением."), "ScreenDraw");
+                return;
+            }
+            if (MessageBox.Show(Loc.F("Доступна версия {0}. Скачать, установить и перезапустить ScreenDraw?", release.Version),
+                    "ScreenDraw", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+
+            string package = await AppUpdates.Download(release);
+            try
+            {
+                if (app.Windows.Count > 0)
+                {
+                    MessageBox.Show(Loc.T("Закройте окна ScreenDraw перед обновлением."), "ScreenDraw");
+                    return;
+                }
+                AppUpdates.LaunchInstaller(package);
+                package = "";
+                app.Shutdown();
+            }
+            finally { AppUpdates.DeleteIfPresent(package); }
+        }
+        catch (Exception ex) { MessageBox.Show(Loc.T("Не удалось обновить ScreenDraw: ") + ex.Message, "ScreenDraw", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        finally { checkingUpdates = false; }
     }
 
     void RunRecentAction(Action action)
