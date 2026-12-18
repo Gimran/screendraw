@@ -186,44 +186,36 @@ sealed class Controller : IDisposable
         finally { menu.ResumeLayout(); }
     }
 
-    Forms.ToolStripSplitButton CreateRecentEntry(string path, Forms.ContextMenuStrip trayMenu)
+    Forms.ToolStripItem CreateRecentEntry(string path, Forms.ContextMenuStrip trayMenu)
     {
-        string name = System.IO.Path.GetFileName(path);
-        var preview = RecentPreview.Load(path);
-        var entry = new Forms.ToolStripSplitButton
+        RecentScreenshotTile? tile = null;
+        void CloseMenus()
         {
-            AccessibleName = name,
-            ToolTipText = path,
-            Image = preview,
-            ImageScaling = Forms.ToolStripItemImageScaling.None,
-            DisplayStyle = preview == null ? Forms.ToolStripItemDisplayStyle.Text : Forms.ToolStripItemDisplayStyle.Image,
-            Text = preview == null ? name.Replace("&", "&&") : "",
-            AutoSize = false,
-            Size = new Drawing.Size(136, 74),
-            Margin = new Forms.Padding(2)
-        };
-        entry.ButtonClick += (_, _) =>
-        {
-            (entry.Owner as Forms.ToolStripDropDown)?.Close();
+            (tile?.Owner as Forms.ToolStripDropDown)?.Close();
             trayMenu.Close();
-            ImageDocuments.Open(new[] { path }, cfg);
-        };
-        var actions = TrayMenuTheme.CreateMenu();
-        entry.DropDown = actions;
-        entry.Disposed += (_, _) =>
-        {
-            actions.Dispose();
-            preview?.Dispose();
-        };
-        actions.Items.Add(Loc.T("Открыть в редакторе"), null, (_, _) => ImageDocuments.Open(new[] { path }, cfg));
-        actions.Items.Add(Loc.T("Копировать путь"), null, (_, _) => RunRecentAction(() => Clipboard.SetText(path)));
-        actions.Items.Add(Loc.T("Показать в папке"), null, (_, _) => RunRecentAction(() =>
-        {
-            var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
-            explorer.Arguments = "/select,\"" + path + "\"";
-            using var process = System.Diagnostics.Process.Start(explorer);
-        }));
-        return entry;
+        }
+        tile = new RecentScreenshotTile(path,
+            open: () =>
+            {
+                CloseMenus();
+                ImageDocuments.Open(new[] { path }, cfg);
+            },
+            copyPath: () =>
+            {
+                CloseMenus();
+                RunRecentAction(() => Clipboard.SetText(path));
+            },
+            showInFolder: () =>
+            {
+                CloseMenus();
+                RunRecentAction(() =>
+                {
+                    var explorer = new System.Diagnostics.ProcessStartInfo("explorer.exe");
+                    explorer.Arguments = "/select,\"" + path + "\"";
+                    using var process = System.Diagnostics.Process.Start(explorer);
+                });
+            });
+        return tile;
     }
 
     async System.Threading.Tasks.Task CheckForUpdates()

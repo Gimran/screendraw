@@ -5,8 +5,8 @@ namespace ScreenDraw;
 
 static class TrayMenuTheme
 {
-    static readonly Color Background = Color.FromArgb(0x28, 0x2A, 0x36);
-    static readonly Color Foreground = Color.FromArgb(0xF8, 0xF8, 0xF2);
+    public static readonly Color Background = Color.FromArgb(0x28, 0x2A, 0x36);
+    public static readonly Color Foreground = Color.FromArgb(0xF8, 0xF8, 0xF2);
     static readonly Color Muted = Color.FromArgb(0x62, 0x72, 0xA4);
     public static readonly Color Selection = Color.FromArgb(0x44, 0x47, 0x5A);
 
@@ -66,17 +66,6 @@ static class TrayMenuTheme
         {
             e.ArrowColor = e.Item?.Enabled == false ? Muted : Foreground;
             base.OnRenderArrow(e);
-        }
-
-        protected override void OnRenderSplitButtonBackground(ToolStripItemRenderEventArgs e)
-        {
-            var button = (ToolStripSplitButton)e.Item;
-            if (button.ButtonSelected || button.ButtonPressed)
-                Fill(e.Graphics, Selection, button.ButtonBounds);
-            if (button.DropDownButtonSelected || button.DropDownButtonPressed)
-                Fill(e.Graphics, Selection, button.DropDownButtonBounds);
-            DrawArrow(new ToolStripArrowRenderEventArgs(e.Graphics, button,
-                button.DropDownButtonBounds, Foreground, ArrowDirection.Down));
         }
 
         static void Fill(Graphics graphics, Color color, Rectangle bounds)
