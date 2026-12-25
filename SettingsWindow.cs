@@ -92,7 +92,21 @@ sealed class SettingsWindow : Window
             Content = Loc.T("Скачать и установить"), Visibility = Visibility.Collapsed,
             Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(6, 0, 0, 0)
         };
-        var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { check, install } };
+        var releases = new Button
+        {
+            Content = Loc.T("Открыть последний релиз"), ToolTip = AppUpdates.LatestReleasePage,
+            Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(6, 0, 0, 0)
+        };
+        releases.Click += (_, _) =>
+        {
+            try
+            {
+                using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    AppUpdates.LatestReleasePage) { UseShellExecute = true });
+            }
+            catch (Exception ex) { status.Text = Loc.T("Не удалось открыть страницу релиза: ") + ex.Message; }
+        };
+        var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { check, releases, install } };
         var content = new StackPanel { Children = { version, buttons, status } };
         AppUpdates.Release? release = null;
 

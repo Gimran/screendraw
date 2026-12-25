@@ -14,6 +14,7 @@ namespace ScreenDraw;
 static partial class AppUpdates
 {
     const string Repo = "Gimran/screendraw";
+    public const string LatestReleasePage = "https://github.com/" + Repo + "/releases/latest";
     const string AssetName = "ScreenDraw-win-x64.exe";
     const int MaxDownload = 50 * 1024 * 1024;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };

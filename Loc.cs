@@ -43,6 +43,8 @@ static class Loc
         ["Пока нет сохранённых снимков"] = "No saved captures yet",
         ["Показать ещё"] = "Show more",
         ["Проверить обновления…"] = "Check for updates…",
+        ["Открыть последний релиз"] = "Open latest release",
+        ["Не удалось открыть страницу релиза: "] = "Could not open the release page: ",
         ["Установлена актуальная версия ScreenDraw ({0})."] = "ScreenDraw is up to date ({0}).",
         ["Закройте редактор перед обновлением."] = "Close the editor before updating.",
         ["Обновления"] = "Updates",
